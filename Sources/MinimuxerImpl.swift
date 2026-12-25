@@ -308,7 +308,30 @@ final internal class MinimuxerImpl: MinimuxerAPI {
             // start our fake usbmuxd server for clients if required
             try await restartMuxerServer()
         }
-        
+
+        // [heartbeat-patch] Keep the network lockdown session alive via Marco/Polo.
+        // Without this, idle lockdown sessions are dropped and the next service open
+        // (misagent / AFC / installation_proxy) fails with:
+        //   Socket(... UnexpectedEof ... "peer closed connection without sending TLS close_notify")
+        // Remote Pairing (RSD) does not need this, so it is gated to non-rppairing.
+        if self.gateway.pairingFileType != .rppairing {
+            await self.network.refreshEndpoint()   // ensure endpoint.ip() is resolved
+            await self.heartbeat.start()
+            // Bounded, non-fatal wait for the first successful beat.
+            var waitedNs: UInt64 = 0
+            let stepNs: UInt64 = 250_000_000
+            let budgetNs: UInt64 = 8_000_000_000
+            while !self.heartbeat.lastBeatSuccessful && waitedNs < budgetNs {
+                try? await Task.sleep(nanoseconds: stepNs)
+                waitedNs += stepNs
+            }
+            if self.heartbeat.lastBeatSuccessful {
+                debugLog("[minimuxer] lockdown heartbeat established")
+            } else {
+                debugLog("[minimuxer] WARNING: lockdown heartbeat not established within 8s; lockdown ops may drop on idle")
+            }
+        }
+
         // mark ready!
         await state.with{
             $0.status = .started
@@ -325,6 +348,8 @@ final internal class MinimuxerImpl: MinimuxerAPI {
             return task
         }
         _ = await oldTask?.result       // await cancelled mount task completion
+        // [heartbeat-patch] stop the heartbeat loop before tearing down the gateway.
+        await self.heartbeat.stop()
         if self.gateway.requiresUsbmuxd {
             await self.proxyServer.stop()
         }
