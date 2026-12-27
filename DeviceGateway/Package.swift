@@ -38,14 +38,16 @@ let package = Package(
 //        .package(path: "../../../../local/RemotePairingKit")
     ],
     targets: [
-         .binaryTarget(
-             name: "IDevice",
-             url: "https://github.com/SideStore/idevice/releases/download/v0.1.68-ss-3e55c84/idevice-xcframework-v0.1.68-ss-3e55c84.zip#DeviceGateway",
-             checksum: "445702d53942597deb4cdec2c4122d16a3f4ac124ce26cd75b68dab3dad92416"
-         ),
+        // LOCAL lo0-patched idevice xcframework (built from work/idevice_src with
+        // provider.rs IPV6_BOUND_IF=lo0 self-connect). Replaces the remote binary.
+        .binaryTarget(
+            name: "IDevice",
+            path: "../../../../idevice_src/swift/IDevice.xcframework"
+        ),
 //        .binaryTarget(
 //            name: "IDevice",
-//            path: "../../../../local/idevice/swift/IDevice.xcframework"
+//            url: "https://github.com/SideStore/idevice/releases/download/v0.1.68-ss-3e55c84/idevice-xcframework-v0.1.68-ss-3e55c84.zip#DeviceGateway",
+//            checksum: "445702d53942597deb4cdec2c4122d16a3f4ac124ce26cd75b68dab3dad92416"
 //        ),
         .binaryTarget(
             name: "libimobiledevice",
