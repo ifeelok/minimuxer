@@ -115,14 +115,16 @@ final internal class MinimuxerImpl: MinimuxerAPI {
         }
 
         // check connection status first
+        // fork: with lo0 self-direct, hotspot bridge100 (and wired/usb) are valid
+        // local interfaces, so accept them too — not just Wi-Fi (en0).
         if withNetworkCheck && !(
-            self.network.isWifiSatisfied   /* ||
-            self.network.isWiredSatisfied     ||
-            self.network.isUsbSatisfied       ||
-            self.network.isBridgeSatisfied */
+            self.network.isWifiSatisfied   ||
+            self.network.isWiredSatisfied  ||
+            self.network.isUsbSatisfied    ||
+            self.network.isBridgeSatisfied
         ){
             debugLog("[minimuxer] minimuxer not ready: no network connection")
-            return .failure(.noConnection("No wifi interface satisfied"))
+            return .failure(.noConnection("No wifi/bridge interface satisfied"))
         }
 
         // check connection mode
