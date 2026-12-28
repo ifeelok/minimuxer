@@ -42,7 +42,8 @@ let package = Package(
         // provider.rs IPV6_BOUND_IF=lo0 self-connect). Replaces the remote binary.
         .binaryTarget(
             name: "IDevice",
-            path: "../../../../idevice_src/swift/IDevice.xcframework"
+            url: "https://github.com/ifeelok/idevice/releases/download/lo0-v0.1.68/IDevice.xcframework.zip",
+            checksum: "44229a3d80e9b222508eb5c8e2f7afc43fae2688520c3a62e60bd7f623cc12b4"
         ),
 //        .binaryTarget(
 //            name: "IDevice",
