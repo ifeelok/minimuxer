@@ -52,7 +52,25 @@ public enum MinimuxerConstants {
     public static let usbmuxHeaderLen = 16
 
     // Sleep timeouts
-    public static let heartbeatInterval: UInt64 = 1000
+    //
+    // Heartbeat cadence. `heartbeat_get_marco(client, interval, &new)` treats `interval` as a
+    // *timeout in seconds* to wait for the device's Marco, and returns the *interval in seconds*
+    // the device wants between Marco/Polo exchanges — the SDK's own example (idevice
+    // ffi/examples/heartbeat.c) sleeps nothing and uses `new_interval + 5` as the next timeout.
+    // Before this, one number (1000) was used both as a 1s loop sleep and as a 1000s timeout, and
+    // the device's answer (10) was fed straight back as the timeout, racing the device's own
+    // 10s cadence into spurious HeartbeatTimeout errors.
+    public static let heartbeatInterval: UInt64 = 10                // 默认/兜底间隔（秒）
+    public static let heartbeatMarcoTimeoutMargin: UInt64 = 5       // Marco 超时余量（秒）
+    public static let heartbeatFailureRetrySeconds: UInt64 = 5      // 失败后的重试间隔（秒）
+    public static let heartbeatMaxIntervalSeconds: UInt64 = 60      // 采纳的设备值上限（秒）
+
+    /// 采纳设备回传的间隔。0 表示没回，回落到默认；上限挡住 gateway 那个
+    /// `newInterval > 0 ? newInterval : 1000` 的毫秒兜底值——否则保活会一觉睡 1000 秒。
+    public static func heartbeatIntervalSeconds(fromDevice answered: UInt64) -> UInt64 {
+        guard answered > 0 else { return heartbeatInterval }
+        return min(answered, heartbeatMaxIntervalSeconds)
+    }
 
     // Packet Configuration
     public static let maxPacketSize = 1024

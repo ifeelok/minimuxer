@@ -18,7 +18,9 @@ final internal class HeartbeatService {
     let proxyServer: UsbmuxdProxyServer
     let endpoint: DeviceEndpoint
 
-    private let sleepNs: UInt64 = MinimuxerConstants.heartbeatInterval * 1_000_000
+    // fork: 等待节拍由设备回传的 Interval 决定（见 MinimuxerConstants.heartbeatInterval）；
+    // 这个固定值只用于失败/未就绪时的重试退避。
+    private let retryNs: UInt64 = MinimuxerConstants.heartbeatFailureRetrySeconds * 1_000_000_000
 
     init(deviceProvider: DeviceProvider, proxyServer: UsbmuxdProxyServer, endpoint: DeviceEndpoint) {
         self.deviceProvider = deviceProvider
@@ -96,12 +98,12 @@ final internal class HeartbeatService {
         if self.gateway.requiresUsbmuxd {
             while !self.proxyServer.isListening {
                 logIfNeeded("Waiting for usbmuxd to be ready...", isVerbose: true)
-                try? await Task.sleep(nanoseconds: sleepNs)
+                try? await Task.sleep(nanoseconds: retryNs)
             }
             verboseLog("[minimuxer] heartbeat-task: usbmuxd is ready")
         }
 
-        var currentInterval: UInt64 = MinimuxerConstants.heartbeatInterval
+        var deviceInterval: UInt64 = MinimuxerConstants.heartbeatInterval
 
         while await state.running {
             let tunnelPeerIp: String
@@ -110,7 +112,7 @@ final internal class HeartbeatService {
             } catch {
                 logIfNeeded("device IP unavailable", isVerbose: true)
                 lastBeatSuccessful = false
-                try? await Task.sleep(nanoseconds: sleepNs)
+                try? await Task.sleep(nanoseconds: retryNs)
                 continue
             }
             
@@ -119,18 +121,27 @@ final internal class HeartbeatService {
             if !NetworkUtils.testTCP(ip: tunnelPeerIp, port: targetPort) {
                 logIfNeeded("device IP not reachable, waiting...", isVerbose: true)
                 lastBeatSuccessful = false
-                try? await Task.sleep(nanoseconds: sleepNs)
+                try? await Task.sleep(nanoseconds: retryNs)
                 continue
             }
 
             do {
-                currentInterval = try await self.gateway.performHeartbeat(interval: currentInterval)
+                // 超时 = 设备间隔 + 余量：设备本身就是按这个间隔推 Marco 的，卡着秒算会自撞超时
+                let answered = try await self.gateway.performHeartbeat(
+                    interval: deviceInterval + MinimuxerConstants.heartbeatMarcoTimeoutMargin)
+                let adopted = MinimuxerConstants.heartbeatIntervalSeconds(fromDevice: answered)
+                if adopted != deviceInterval {
+                    verboseLog("[minimuxer] heartbeat-task: interval \(deviceInterval)s -> \(adopted)s (device)")
+                    deviceInterval = adopted
+                }
                 lastBeatSuccessful = true
                 lastErrorDescription = nil
+                // fork: 按设备给的间隔休，而不是固定 1 秒重连一次
+                try? await Task.sleep(nanoseconds: deviceInterval * 1_000_000_000)
             } catch {
                 logIfNeeded("Heartbeat failed: \(error)")
                 lastBeatSuccessful = false
-                try? await Task.sleep(nanoseconds: sleepNs)
+                try? await Task.sleep(nanoseconds: retryNs)
             }
         }
     }
