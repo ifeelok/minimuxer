@@ -628,7 +628,9 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
         serviceName: String,
         action: (OpaquePointer) throws -> T
     ) throws -> T {
-        debugLog("[IdeviceGateway] performWithEitherService(\(serviceName)) started, mode = .\(pairingFileType)")
+        DeviceGatewayLogging.throttledDebug(
+            "[IdeviceGateway] performWithEitherService(\(serviceName)) started, mode = .\(pairingFileType)",
+            key: "either-service:\(serviceName)")
         if pairingFileType == .rppairing {
             return try performWithService(connect: connectRP, cleanup: cleanup, serviceName: serviceName, action: action)
         } else {
@@ -1343,7 +1345,9 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
     }
 
     private func syncPerformHeartbeat(interval: UInt64, newInterval: UnsafeMutablePointer<UInt64>) throws {
-       debugLog("[IdeviceGateway] performHeartbeat() called, interval: \(interval)")
+       DeviceGatewayLogging.throttledDebug(
+           "[IdeviceGateway] performHeartbeat() called, interval: \(interval)",
+           key: "heartbeat-called")
        try verifyInitialized()
        try performWithEitherService(
            connectRP: heartbeat_connect_rsd,
@@ -1351,7 +1355,9 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
            cleanup: heartbeat_client_free,
            serviceName: "heartbeat"
        ) { client in
-           verboseLog("[IdeviceGateway] performHeartbeat() calling heartbeat_get_marco")
+           DeviceGatewayLogging.throttledVerbose(
+               "[IdeviceGateway] performHeartbeat() calling heartbeat_get_marco",
+               key: "heartbeat-marco")
            let getErr = heartbeat_get_marco(client, interval, newInterval)
            if let getErr = getErr {
                let msg = self.getErrorMessage(from: getErr)
@@ -1359,7 +1365,9 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
                defer { idevice_error_free(getErr) }
                throw IdeviceGatewayError(.serviceError, reason: "Heartbeat receive failed, error: (\(msg))")
            }
-           verboseLog("[IdeviceGateway] performHeartbeat() calling heartbeat_send_polo")
+           DeviceGatewayLogging.throttledVerbose(
+               "[IdeviceGateway] performHeartbeat() calling heartbeat_send_polo",
+               key: "heartbeat-polo")
            let sendErr = heartbeat_send_polo(client)
            if let sendErr = sendErr {
                let msg = self.getErrorMessage(from: sendErr)
@@ -1367,7 +1375,9 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
                defer { idevice_error_free(sendErr) }
                throw IdeviceGatewayError(.serviceError, reason: "Heartbeat send failed, error: (\(msg))")
            }
-           debugLog("[IdeviceGateway] performHeartbeat() succeeded, newInterval: \(newInterval.pointee)")
+           DeviceGatewayLogging.throttledDebug(
+               "[IdeviceGateway] performHeartbeat() succeeded, newInterval: \(newInterval.pointee)",
+               key: "heartbeat-ok")
        }
     }
 

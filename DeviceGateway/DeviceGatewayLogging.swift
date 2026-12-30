@@ -19,6 +19,58 @@ public enum DeviceGatewayLogging {
     public static func setLogging(_ enabled: Bool) {
         lock.withLock { _isLoggingEnabled = enabled }
     }
+
+    // fork: a periodic path (the heartbeat, every MinimuxerConstants.heartbeatInterval)
+    // printed the same 5 lines on every cycle, which buried the lines that explain a
+    // failure. Lines from such a path go through `repeatDecision` instead: print on the
+    // first occurrence and whenever the text changes, otherwise stay silent and emit one
+    // summary per `summaryEvery` seconds carrying how many were skipped.
+    private struct Repeat {
+        var text: String
+        var lastLogged: Date
+        var skipped: Int
+    }
+    private nonisolated(unsafe) static var repeats: [String: Repeat] = [:]
+
+    /// Pure state transition, so it can be tested with synthetic dates.
+    static func repeatDecision(key: String, message: String, now: Date, summaryEvery: TimeInterval)
+        -> (emit: Bool, skipped: Int)
+    {
+        lock.withLock {
+            if let previous = repeats[key], previous.text == message {
+                var entry = previous
+                entry.skipped += 1
+                guard now.timeIntervalSince(entry.lastLogged) >= summaryEvery else {
+                    repeats[key] = entry
+                    return (false, 0)
+                }
+                entry.lastLogged = now
+                repeats[key] = entry
+                return (true, entry.skipped)
+            }
+            repeats[key] = Repeat(text: message, lastLogged: now, skipped: 0)
+            return (true, 0)
+        }
+    }
+
+    /// `debugLog` for a line a loop prints over and over. See `repeatDecision`.
+    public static func throttledDebug(_ text: @autoclosure () -> String, key: String,
+                                      summaryEvery: TimeInterval = 600, now: Date = Date()) {
+        let message = text()
+        let decision = repeatDecision(key: key, message: message, now: now, summaryEvery: summaryEvery)
+        guard decision.emit else { return }
+        debugLog(decision.skipped > 0 ? "\(message)  [相同日志已重复 \(decision.skipped) 次]" : message)
+    }
+
+    /// `verboseLog` for a line a loop prints over and over. See `repeatDecision`.
+    public static func throttledVerbose(_ text: @autoclosure () -> String, key: String,
+                                        summaryEvery: TimeInterval = 600, now: Date = Date()) {
+        guard isLoggingEnabled else { return }
+        let message = text()
+        let decision = repeatDecision(key: key, message: message, now: now, summaryEvery: summaryEvery)
+        guard decision.emit else { return }
+        verboseLog(decision.skipped > 0 ? "\(message)  [相同日志已重复 \(decision.skipped) 次]" : message)
+    }
 }
 
 private func getFastTimestamp() -> String {
